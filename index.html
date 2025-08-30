@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>JWT FastAPI — Users</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+    body { margin: 0; background: #f7f7fb; color: #111; }
+    header { background: #111827; color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 18px; margin: 0; }
+    .wrap { max-width: 900px; margin: 28px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.08); padding: 18px; }
+    .grid { display: grid; gap: 12px; }
+    .row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; }
+    input { padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 10px; outline: none; }
+    input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+    button { border: 0; background: #111827; color: #fff; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    button.secondary { background: #374151; }
+    button.ghost { background: transparent; color: #526a9f; border: 1px solid #e5e7eb; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+    table { width: 100%; border-collapse: collapse; overflow: hidden; border-radius: 12px; }
+    th, td { padding: 12px; border-bottom: 1px solid #eee; text-align: left; }
+    th { background: #f3f4f6; }
+    .hidden { display: none !important; }
+    .muted { color: #6b7280; }
+    .badge { display:inline-block; padding: 2px 8px; border-radius: 999px; background:#eef2ff; color:#4338ca; font-size:12px; }
+    .msg { margin-top: 8px; font-size: 14px; }
+    .err { color: #b91c1c; }
+    .ok { color: #065f46; }
+    .footer { margin-top: 8px; display:flex; gap:8px; align-items:center; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Users Admin <span id="env" class="badge">local</span></h1>
+    <div id="authBox">
+      <button id="logoutBtn" class="ghost hidden">Logout</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <!-- LOGIN CARD -->
+    <section id="loginCard" class="card">
+      <h3>Login</h3>
+      <div class="grid" style="margin-top:10px;">
+        <div class="row">
+          <label for="username">Username</label>
+          <input id="username" placeholder="Enter username" />
+        </div>
+        <div class="row">
+          <label for="password">Password</label>
+          <input id="password" type="password" placeholder="Enter password" />
+        </div>
+        <div class="footer">
+          <button id="loginBtn">Login</button>
+          <span id="loginMsg" class="msg muted"></span>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:8px;">
+        (Need an account? Call <code>POST /signup</code> in Swagger to create <em>username/password</em>.)
+      </div>
+    </section>
+
+    <!-- USERS CARD -->
+    <section id="usersCard" class="card hidden">
+      <div class="toolbar">
+        <button id="refreshBtn">Refresh</button>
+        <button id="addBtn" class="secondary">Add User</button>
+        <span id="hello" class="muted"></span>
+      </div>
+      <div class="grid" id="addForm" class="hidden" style="margin: 10px 0;">
+        <div class="row">
+          <label for="name">Name</label>
+          <input id="name" placeholder="e.g. Alice" />
+        </div>
+        <div class="row">
+          <label for="email">Email</label>
+          <input id="email" placeholder="e.g. alice@example.com" />
+        </div>
+        <div class="footer">
+          <button id="saveBtn">Save</button>
+          <button id="cancelBtn" class="ghost">Cancel</button>
+          <span id="addMsg" class="msg muted"></span>
+        </div>
+      </div>
+
+      <div class="card" style="padding:0;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:80px;">ID</th>
+              <th>Name</th>
+              <th>Email</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody">
+            <!-- rows injected -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // ====== CONFIG ======
+    // If you serve index.html from the SAME origin as FastAPI (recommended),
+    // keep this empty string and fetch() will hit the same origin.
+    // If you serve elsewhere (or open file://), set your API base like:
+    // const API_BASE = "http://127.0.0.1:8000";
+    const API_BASE = "";
+    document.getElementById("env").textContent = API_BASE ? API_BASE : "same-origin";
+
+    // ====== STATE ======
+    const tokenKey = "jwt_token";
+    const token = () => localStorage.getItem(tokenKey);
+
+    // ====== DOM ======
+    const loginCard = document.getElementById("loginCard");
+    const usersCard = document.getElementById("usersCard");
+    const loginBtn = document.getElementById("loginBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const addBtn = document.getElementById("addBtn");
+    const addForm = document.getElementById("addForm");
+    const saveBtn = document.getElementById("saveBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+    const usersBody = document.getElementById("usersBody");
+    const loginMsg = document.getElementById("loginMsg");
+    const addMsg = document.getElementById("addMsg");
+    const hello = document.getElementById("hello");
+
+    // Inputs
+    const usernameEl = document.getElementById("username");
+    const passwordEl = document.getElementById("password");
+    const nameEl = document.getElementById("name");
+    const emailEl = document.getElementById("email");
+
+    // ====== HELPERS ======
+    function show(el) { el.classList.remove("hidden"); }
+    function hide(el) { el.classList.add("hidden"); }
+    function setMsg(el, text, ok = false) {
+      el.textContent = text || "";
+      el.className = "msg " + (text ? (ok ? "ok" : "err") : "muted");
+    }
+    function authHeader() {
+      const t = token();
+      return t ? { "Authorization": "Bearer " + t } : {};
+    }
+    function ensureLoggedUI() {
+      if (token()) {
+        hide(loginCard);
+        show(usersCard);
+        show(logoutBtn);
+      } else {
+        show(loginCard);
+        hide(usersCard);
+        hide(logoutBtn);
+      }
+    }
+
+    async function login(username, password) {
+      setMsg(loginMsg, "");
+      const body = new URLSearchParams();
+      body.append("username", username);
+      body.append("password", password);
+      try {
+        const resp = await fetch(API_BASE + "/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || "Login failed");
+        }
+        const data = await resp.json();
+        localStorage.setItem(tokenKey, data.access_token);
+        ensureLoggedUI();
+        setMsg(loginMsg, "");
+        await greet();
+        await loadUsers();
+      } catch (e) {
+        setMsg(loginMsg, e.message || "Login failed");
+      }
+    }
+
+    async function greet() {
+      // optional: call /users/me to show a greeting
+      try {
+        const resp = await fetch(API_BASE + "/users/me", {
+          headers: { ...authHeader() }
+        });
+        if (resp.ok) {
+          const me = await resp.json();
+          hello.textContent = `Logged in as ${me.id} • ${me.name || "(no name)"} ${me.email ? "• " + me.email : ""}`;
+        } else {
+          hello.textContent = "";
+        }
+      } catch (_) { hello.textContent = ""; }
+    }
+
+    async function loadUsers() {
+      usersBody.innerHTML = `<tr><td colspan="3" class="muted" style="padding:16px;">Loading...</td></tr>`;
+      try {
+        const resp = await fetch(API_BASE + "/users", {
+          headers: { "Accept": "application/json", ...authHeader() }
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to load users");
+        }
+        const users = await resp.json();
+        if (!Array.isArray(users) || users.length === 0) {
+          usersBody.innerHTML = `<tr><td colspan="3" class="muted" style="padding:16px;">No users yet</td></tr>`;
+          return;
+        }
+        usersBody.innerHTML = users.map(u => `
+          <tr>
+            <td>${u.id ?? ""}</td>
+            <td>${u.name ?? ""}</td>
+            <td>${u.email ?? ""}</td>
+          </tr>
+        `).join("");
+      } catch (e) {
+        usersBody.innerHTML = `<tr><td colspan="3" class="err" style="padding:16px;">${e.message}</td></tr>`;
+      }
+    }
+
+    async function addDetails(name, email) {
+      setMsg(addMsg, "");
+      try {
+        const resp = await fetch(API_BASE + "/users/details", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeader() },
+          body: JSON.stringify({ name, email })
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to add user details");
+        }
+        setMsg(addMsg, "Saved!", true);
+        nameEl.value = "";
+        emailEl.value = "";
+        hide(addForm);
+        await greet();
+        await loadUsers();
+      } catch (e) {
+        setMsg(addMsg, e.message);
+      }
+    }
+
+    // ====== EVENTS ======
+    loginBtn.addEventListener("click", () => {
+      login(usernameEl.value.trim(), passwordEl.value);
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      localStorage.removeItem(tokenKey);
+      ensureLoggedUI();
+    });
+
+    refreshBtn.addEventListener("click", () => loadUsers());
+
+    addBtn.addEventListener("click", () => {
+      setMsg(addMsg, "");
+      show(addForm);
+      nameEl.focus();
+    });
+
+    cancelBtn.addEventListener("click", () => {
+      setMsg(addMsg, "");
+      hide(addForm);
+    });
+
+    saveBtn.addEventListener("click", () => {
+      const name = nameEl.value.trim();
+      const email = emailEl.value.trim();
+      if (!name || !email) {
+        setMsg(addMsg, "Name and Email are required");
+        return;
+      }
+      addDetails(name, email);
+    });
+
+    // ====== INIT ======
+    ensureLoggedUI();
+    if (token()) {
+      greet().then(loadUsers);
+    }
+  </script>
+</body>
+</html>
