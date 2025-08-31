@@ -7,7 +7,11 @@ from passlib.context import CryptContext
 from jose import JWTError, jwt
 from datetime import datetime, timedelta
 from typing import Optional, List
+
+# For Pydantic schemas
 from pydantic import BaseModel
+
+# To enable CORS
 from fastapi.middleware.cors import CORSMiddleware
 
 # To get connected with index.html file
@@ -21,18 +25,19 @@ engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-# JWT settings
-SECRET_KEY = "6137CAD06319DCE71714C45F4D0852D458A0D9F98D8EAA9FDB70CD9362D69CA3"
+# JWT settings for security purpose
+# -join ((1..32 | ForEach-Object { '{0:X2}' -f (Get-Random -Max 256) })) (to generate SECRET_KEY)
+SECRET_KEY = "6137CAD06319DCE71714C45F4D0852D458A0D9F98D8EAA9FDB70CD9362D69CA3" 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
-# Password hashing
+# Password and hashing config
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# OAuth2
+# OAuth2 token helper
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
-# Models
+# Models (SQLAlchemy)
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
@@ -41,9 +46,10 @@ class User(Base):
     name = Column(String, nullable=True)
     email = Column(String, unique=True, nullable=True)
 
+# creates the tables in the DB if they don’t already exist.
 Base.metadata.create_all(bind=engine)
 
-# Schemas
+# Pydantic Schemas
 class UserCreate(BaseModel):
     username: str
     password: str
@@ -64,7 +70,7 @@ class Token(BaseModel):
     access_token: str
     token_type: str
 
-# Utils
+# Utility functions for passwords & JWTs
 def get_password_hash(password):
     return pwd_context.hash(password)
 
@@ -89,11 +95,13 @@ def authenticate_user(db: Session, username: str, password: str):
 # FastAPI app
 app = FastAPI()
 
+# Simple HTML route (serves index.html)
 @app.get("/", response_class=HTMLResponse)
 def read_index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
 
+# DB session dependency
 def get_db():
     db = SessionLocal()
     try:
@@ -101,6 +109,7 @@ def get_db():
     finally:
         db.close()
 
+# Current user dependency (token check)
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -119,15 +128,16 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credentials_exception
     return user
 
+# CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # or ["http://127.0.0.1:5500"] etc.
+    allow_origins=["*"],   
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Signup
+# Signup endpoint
 @app.post("/signup", response_model=UserOut)
 def signup(user: UserCreate, db: Session = Depends(get_db)):
     db_user = get_user(db, username=user.username)
@@ -140,7 +150,7 @@ def signup(user: UserCreate, db: Session = Depends(get_db)):
     db.refresh(new_user)
     return new_user
 
-# Login
+# Login endpoint (token issuing)
 @app.post("/login", response_model=Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     user = authenticate_user(db, form_data.username, form_data.password)
@@ -150,7 +160,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     access_token = create_access_token(data={"sub": user.username}, expires_delta=access_token_expires)
     return {"access_token": access_token, "token_type": "bearer"}
 
-# Get all users
+# get all users
 @app.get("/users", response_model=List[UserOut])
 def get_users(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return db.query(User).all()

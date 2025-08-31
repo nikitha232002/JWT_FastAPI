@@ -103,19 +103,12 @@
   </div>
 
   <script>
-    // ====== CONFIG ======
-    // If you serve index.html from the SAME origin as FastAPI (recommended),
-    // keep this empty string and fetch() will hit the same origin.
-    // If you serve elsewhere (or open file://), set your API base like:
-    // const API_BASE = "http://127.0.0.1:8000";
     const API_BASE = "";
     document.getElementById("env").textContent = API_BASE ? API_BASE : "same-origin";
 
-    // ====== STATE ======
     const tokenKey = "jwt_token";
     const token = () => localStorage.getItem(tokenKey);
 
-    // ====== DOM ======
     const loginCard = document.getElementById("loginCard");
     const usersCard = document.getElementById("usersCard");
     const loginBtn = document.getElementById("loginBtn");
@@ -136,7 +129,7 @@
     const nameEl = document.getElementById("name");
     const emailEl = document.getElementById("email");
 
-    // ====== HELPERS ======
+    // HELPERS
     function show(el) { el.classList.remove("hidden"); }
     function hide(el) { el.classList.add("hidden"); }
     function setMsg(el, text, ok = false) {
@@ -186,7 +179,6 @@
     }
 
     async function greet() {
-      // optional: call /users/me to show a greeting
       try {
         const resp = await fetch(API_BASE + "/users/me", {
           headers: { ...authHeader() }
@@ -250,7 +242,7 @@
       }
     }
 
-    // ====== EVENTS ======
+    // EVENTS
     loginBtn.addEventListener("click", () => {
       login(usernameEl.value.trim(), passwordEl.value);
     });
@@ -283,7 +275,6 @@
       addDetails(name, email);
     });
 
-    // ====== INIT ======
     ensureLoggedUI();
     if (token()) {
       greet().then(loadUsers);
